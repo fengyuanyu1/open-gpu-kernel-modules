@@ -148,6 +148,17 @@ typedef struct
 
 typedef struct
 {
+    bool valid;
+    NvHandle h_client;
+    NvHandle h_va_space;
+    NvHandle h_memory;
+    NvU64 address;
+    NvU64 length;
+    NvU64 offset;
+} uvm_geforce_rdma_mapping_info_t;
+
+typedef struct
+{
     uvm_range_tree_node_t node;
 
     // Handle to the physical user allocation dup'd into our client. This
@@ -195,6 +206,9 @@ typedef struct
 
     // GPU page tables mapping the allocation
     uvm_page_table_range_vec_t pt_range_vec;
+
+    // Metadata needed to create an RM ThirdPartyP2P object for this mapping.
+    uvm_geforce_rdma_mapping_info_t geforce_rdma_mapping_enhancement;
 
     // Node for the deferred free list where this allocation is stored upon
     // unmapped.
