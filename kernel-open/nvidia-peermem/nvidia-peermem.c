@@ -42,6 +42,7 @@
 #include "nv-p2p.h"
 #include "peer_mem.h"
 #include "conftest.h"
+#include "nv_uvm_geforce_rdma_mapping.h"
 
 #define DRV_NAME    "nv_mem"
 #define DRV_VERSION NV_VERSION_STRING
@@ -212,6 +213,9 @@ static int nv_mem_acquire(unsigned long addr, size_t size, void *peer_mem_privat
     nv_mem_context->page_virt_end   = (addr + size + GPU_PAGE_SIZE - 1) & GPU_PAGE_MASK;
     nv_mem_context->mapped_size  = nv_mem_context->page_virt_end - nv_mem_context->page_virt_start;
     nv_mem_context->pad2 = NV_MEM_CONTEXT_MAGIC;
+
+    ret = uvm_geforce_rdma_mapping_register(nv_mem_context->page_virt_start,
+                                       nv_mem_context->mapped_size);
 
     ret = nvidia_p2p_get_pages(0, 0, nv_mem_context->page_virt_start, nv_mem_context->mapped_size,
                                &nv_mem_context->page_table, nv_mem_dummy_callback, nv_mem_context);
@@ -410,6 +414,9 @@ static int nv_mem_get_pages(unsigned long addr,
     nv_mem_context->core_context = core_context;
     nv_mem_context->page_size = GPU_PAGE_SIZE;
 
+    ret = uvm_geforce_rdma_mapping_register(nv_mem_context->page_virt_start,
+                                       nv_mem_context->mapped_size);
+
     ret = nvidia_p2p_get_pages(0, 0, nv_mem_context->page_virt_start, nv_mem_context->mapped_size,
                                &nv_mem_context->page_table, nv_get_p2p_free_callback, nv_mem_context);
     if (ret < 0) {
@@ -458,6 +465,9 @@ static int nv_mem_get_pages_nc(unsigned long addr,
 
     nv_mem_context->core_context = core_context;
     nv_mem_context->page_size = GPU_PAGE_SIZE;
+
+    ret = uvm_geforce_rdma_mapping_register(nv_mem_context->page_virt_start,
+                                       nv_mem_context->mapped_size);
 
 #ifdef NVIDIA_P2P_CAP_GET_PAGES_PERSISTENT_API
     ret = nvidia_p2p_get_pages_persistent(nv_mem_context->page_virt_start,

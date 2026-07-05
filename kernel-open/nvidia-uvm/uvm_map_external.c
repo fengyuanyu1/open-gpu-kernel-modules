@@ -40,6 +40,7 @@
 #include "uvm_tlb_batch.h"
 #include "nv_uvm_interface.h"
 #include "nv_uvm_types.h"
+#include "nv_uvm_geforce_rdma_mapping.h"
 
 #include "uvm_pushbuffer.h"
 
@@ -1010,6 +1011,82 @@ static NV_STATUS uvm_geforce_rdma_mapping_enhancement(uvm_va_range_external_t *e
     return NV_OK;
 }
 
+static bool uvm_geforce_rdma_mapping_find(uvm_va_space_t *va_space,
+                                          NvU64 address,
+                                          NvU64 length,
+                                          uvmGpuDeviceHandle *out_device,
+                                          uvm_geforce_rdma_mapping_info_t *out_mapping)
+{
+    uvm_va_range_external_t *external_range;
+    uvm_gpu_t *mapping_gpu;
+    NvU64 end = address + length - 1;
+
+    uvm_assert_rwsem_locked(&va_space->lock);
+
+    external_range = uvm_va_range_external_find(va_space, address);
+    if ((external_range == NULL) || (end > external_range->va_range.node.end))
+        return false;
+
+    for_each_va_space_gpu_in_mask(mapping_gpu, va_space, &external_range->mapped_gpus) {
+        uvm_ext_gpu_range_tree_t *range_tree = uvm_ext_gpu_range_tree(external_range, mapping_gpu);
+        uvm_ext_gpu_map_t *ext_gpu_map;
+        bool found = false;
+
+        uvm_mutex_lock(&range_tree->lock);
+        ext_gpu_map = uvm_ext_gpu_map_iter_first(external_range, mapping_gpu, address, end);
+        if ((ext_gpu_map != NULL) &&
+            (ext_gpu_map->node.start <= address) &&
+            (ext_gpu_map->node.end >= end) &&
+            ext_gpu_map->geforce_rdma_mapping_enhancement.valid) {
+            *out_device = uvm_gpu_device_handle(mapping_gpu);
+            *out_mapping = ext_gpu_map->geforce_rdma_mapping_enhancement;
+            found = true;
+        }
+        uvm_mutex_unlock(&range_tree->lock);
+
+        if (found)
+            return true;
+    }
+
+    return false;
+}
+
+int uvm_geforce_rdma_mapping_register(unsigned long address, size_t length)
+{
+    uvm_va_space_t *va_space;
+    uvmGpuDeviceHandle device = NULL;
+    uvm_geforce_rdma_mapping_info_t mapping;
+    NV_STATUS status = NV_ERR_OBJECT_NOT_FOUND;
+
+    if ((current->mm == NULL) || (length == 0))
+        return 0;
+
+    uvm_mutex_lock(&g_uvm_global.va_spaces.lock);
+    list_for_each_entry(va_space, &g_uvm_global.va_spaces.list, list_node) {
+        if (va_space->va_space_mm.mm != current->mm)
+            continue;
+
+        uvm_va_space_down_read_rm(va_space);
+        if (uvm_geforce_rdma_mapping_find(va_space, address, length, &device, &mapping)) {
+            uvm_mutex_unlock(&g_uvm_global.va_spaces.lock);
+            status = uvm_rm_locked_call(nvUvmInterfaceRegisterThirdPartyP2PMapping(device,
+                                                                                   mapping.h_client,
+                                                                                   mapping.h_va_space,
+                                                                                   mapping.h_memory,
+                                                                                   mapping.address,
+                                                                                   mapping.length,
+                                                                                   mapping.offset));
+            uvm_va_space_up_read_rm(va_space);
+            return status == NV_OK ? 0 : -EFAULT;
+        }
+        uvm_va_space_up_read_rm(va_space);
+    }
+    uvm_mutex_unlock(&g_uvm_global.va_spaces.lock);
+
+    return 0;
+}
+NV_EXPORT_SYMBOL(uvm_geforce_rdma_mapping_register);
+
 // Actual implementation of UvmMapExternalAllocation
 static NV_STATUS uvm_map_external_allocation(uvm_va_space_t *va_space, UVM_MAP_EXTERNAL_ALLOCATION_PARAMS *params)
 {
@@ -1086,6 +1163,7 @@ static NV_STATUS uvm_map_external_allocation(uvm_va_space_t *va_space, UVM_MAP_E
         {
             uvm_gpu_va_space_t *gpu_va_space = uvm_gpu_va_space_get(va_space, mapping_gpu);
             NvHandle h_va_space = gpu_va_space ? gpu_va_space->user_rm_va_space : 0;
+
             (void)uvm_geforce_rdma_mapping_enhancement(external_range,
                                                        mapping_gpu,
                                                        params->hClient,
@@ -1094,14 +1172,6 @@ static NV_STATUS uvm_map_external_allocation(uvm_va_space_t *va_space, UVM_MAP_E
                                                        params->base,
                                                        params->length,
                                                        params->offset);
-
-            (void)uvm_rm_locked_call(nvUvmInterfaceRegisterThirdPartyP2PMapping(uvm_gpu_device_handle(mapping_gpu),
-                                                                                params->hClient,
-                                                                                h_va_space,
-                                                                                params->hMemory,
-                                                                                params->base,
-                                                                                params->length,
-                                                                                params->offset));
         }
 
         uvm_processor_mask_set(mapped_gpus, mapping_gpu->id);
