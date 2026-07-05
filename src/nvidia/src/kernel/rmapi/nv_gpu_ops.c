@@ -7816,6 +7816,23 @@ NV_STATUS nvGpuOpsDupMemory(struct gpuDevice *device,
                      pGpuMemoryInfo);
 }
 
+static NvBool _IsGeforceGpu(OBJGPU *pGpu)
+{
+    NvU8 name[NV2080_GPU_MAX_NAME_STRING_LENGTH];
+    char rtxName[] = "RTX";
+
+    portMemSet(name, 0, sizeof(name));
+
+    if (gpuGetNameString(pGpu,
+                         NV2080_CTRL_GPU_GET_NAME_STRING_FLAGS_TYPE_ASCII,
+                         name) != NV_OK)
+    {
+        return NV_FALSE;
+    }
+
+    return portStringStrStr((char *)name, rtxName) != NULL;
+}
+
 NV_STATUS nvGpuOpsRegisterThirdPartyP2PMapping(struct gpuDevice *device,
                                                NvHandle hClient,
                                                NvHandle hVaSpace,
@@ -7875,6 +7892,19 @@ NV_STATUS nvGpuOpsRegisterThirdPartyP2PMapping(struct gpuDevice *device,
         goto done;
 
     pGpu = GPU_RES_GET_GPU(pSessionSubdevice);
+
+    if (!_IsGeforceGpu(pGpu))
+    {
+        NvU8 name[NV2080_GPU_MAX_NAME_STRING_LENGTH];
+
+        portMemSet(name, 0, sizeof(name));
+        (void)gpuGetNameString(pGpu,
+                               NV2080_CTRL_GPU_GET_NAME_STRING_FLAGS_TYPE_ASCII,
+                               name);
+        NV_ASSERT(NV_FALSE);
+        status = NV_ERR_NOT_SUPPORTED;
+        goto done;
+    }
 
     status = serverGetClientUnderLock(&g_resServ, hClient, &pUserClient);
     if (status != NV_OK)
