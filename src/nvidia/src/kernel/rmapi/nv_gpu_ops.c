@@ -7813,6 +7813,21 @@ NV_STATUS nvGpuOpsDupMemory(struct gpuDevice *device,
                      pGpuMemoryInfo);
 }
 
+NV_STATUS nvGpuOpsRegisterThirdPartyP2PMapping(struct gpuDevice *device,
+                                               NvHandle hClient,
+                                               NvHandle hVaSpace,
+                                               NvHandle hMemory,
+                                               NvU64 address,
+                                               NvU64 length,
+                                               NvU64 offset)
+{
+    if (device == NULL)
+        return NV_ERR_INVALID_ARGUMENT;
+
+
+    return NV_OK;
+}
+
 NV_STATUS nvGpuOpsDupAllocation(struct gpuAddressSpace *srcVaSpace,
                                 NvU64 srcAddress,
                                 struct gpuAddressSpace *dstVaSpace,

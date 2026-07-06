@@ -790,6 +790,36 @@ NV_STATUS nvUvmInterfaceFreeDupedHandle(uvmGpuDeviceHandle device,
 }
 EXPORT_SYMBOL(nvUvmInterfaceFreeDupedHandle);
 
+NV_STATUS nvUvmInterfaceRegisterThirdPartyP2PMapping(uvmGpuDeviceHandle device,
+                                                     NvHandle hClient,
+                                                     NvHandle hVaSpace,
+                                                     NvHandle hMemory,
+                                                     NvU64 address,
+                                                     NvU64 length,
+                                                     NvU64 offset)
+{
+    nvidia_stack_t *sp = NULL;
+    NV_STATUS status;
+
+    if (nv_kmem_cache_alloc_stack(&sp) != 0)
+    {
+        return NV_ERR_NO_MEMORY;
+    }
+
+    status = rm_gpu_ops_register_third_party_p2p_mapping(sp,
+                                                         (gpuDeviceHandle)device,
+                                                         hClient,
+                                                         hVaSpace,
+                                                         hMemory,
+                                                         address,
+                                                         length,
+                                                         offset);
+
+    nv_kmem_cache_free_stack(sp);
+    return status;
+}
+EXPORT_SYMBOL(nvUvmInterfaceRegisterThirdPartyP2PMapping);
+
 NV_STATUS nvUvmInterfaceGetFbInfo(uvmGpuDeviceHandle device,
                                   UvmGpuFbInfo * fbInfo)
 {

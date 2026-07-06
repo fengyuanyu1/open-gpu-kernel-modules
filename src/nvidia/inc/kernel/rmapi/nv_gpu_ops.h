@@ -156,6 +156,14 @@ NV_STATUS nvGpuOpsGetClientInfoFromPid(unsigned pid,
 NV_STATUS nvGpuOpsFreeDupedHandle(struct gpuDevice *device,
                                   NvHandle hPhysHandle);
 
+NV_STATUS nvGpuOpsRegisterThirdPartyP2PMapping(struct gpuDevice *device,
+                                               NvHandle hClient,
+                                               NvHandle hVaSpace,
+                                               NvHandle hMemory,
+                                               NvU64 address,
+                                               NvU64 length,
+                                               NvU64 offset);
+
 NV_STATUS nvGpuOpsGetAttachedGpus(NvU8 *guidList, unsigned *numGpus);
 
 NV_STATUS nvGpuOpsGetGpuInfo(const NvProcessorUuid *gpuUuid,

@@ -775,6 +775,14 @@ NV_STATUS nvUvmInterfaceDupMemory(uvmGpuDeviceHandle device,
 NV_STATUS nvUvmInterfaceFreeDupedHandle(uvmGpuDeviceHandle device,
                                         NvHandle hPhysHandle);
 
+NV_STATUS nvUvmInterfaceRegisterThirdPartyP2PMapping(uvmGpuDeviceHandle device,
+                                                     NvHandle hClient,
+                                                     NvHandle hVaSpace,
+                                                     NvHandle hMemory,
+                                                     NvU64 address,
+                                                     NvU64 length,
+                                                     NvU64 offset);
+
 /*******************************************************************************
     nvUvmInterfaceGetFbInfo
 

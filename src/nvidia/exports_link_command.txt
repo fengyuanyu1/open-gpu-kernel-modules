@@ -104,6 +104,7 @@
 --undefined=rm_gpu_ops_dup_address_space
 --undefined=rm_gpu_ops_own_page_fault_intr
 --undefined=rm_gpu_ops_dup_memory
+--undefined=rm_gpu_ops_register_third_party_p2p_mapping
 --undefined=rm_gpu_ops_get_p2p_caps
 --undefined=rm_gpu_ops_set_page_directory
 --undefined=rm_gpu_ops_unset_page_directory

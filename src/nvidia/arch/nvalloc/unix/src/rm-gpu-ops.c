@@ -435,13 +435,39 @@ NV_STATUS  NV_API_CALL  rm_gpu_ops_dup_memory (nvidia_stack_t *sp,
 }
 
 NV_STATUS  NV_API_CALL  rm_gpu_ops_free_duped_handle (nvidia_stack_t *sp,
-                                                gpuDeviceHandle device,
-                                                NvHandle hPhysHandle)
+                                                      gpuDeviceHandle device,
+                                                      NvHandle hPhysHandle)
 {
     NV_STATUS rmStatus;
     void *fp;
     NV_ENTER_RM_RUNTIME(sp,fp);
     rmStatus = nvGpuOpsFreeDupedHandle(device, hPhysHandle);
+    NV_EXIT_RM_RUNTIME(sp,fp);
+    return rmStatus;
+}
+
+NV_STATUS  NV_API_CALL  rm_gpu_ops_register_third_party_p2p_mapping
+(
+    nvidia_stack_t *sp,
+    gpuDeviceHandle device,
+    NvHandle hClient,
+    NvHandle hVaSpace,
+    NvHandle hMemory,
+    NvU64 address,
+    NvU64 length,
+    NvU64 offset
+)
+{
+    NV_STATUS rmStatus;
+    void *fp;
+    NV_ENTER_RM_RUNTIME(sp,fp);
+    rmStatus = nvGpuOpsRegisterThirdPartyP2PMapping(device,
+                                                    hClient,
+                                                    hVaSpace,
+                                                    hMemory,
+                                                    address,
+                                                    length,
+                                                    offset);
     NV_EXIT_RM_RUNTIME(sp,fp);
     return rmStatus;
 }
