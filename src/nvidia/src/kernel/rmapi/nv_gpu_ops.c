@@ -30,6 +30,7 @@
 #include <class/cl0040.h> // NV01_MEMORY_LOCAL_USER
 #include <class/cl0080.h>
 #include <class/cl503b.h>
+#include <class/cl503c.h>
 #include <class/cl50a0.h> // NV50_MEMORY_VIRTUAL
 #include <class/cl90e6.h>
 #include <class/cl90f1.h>
@@ -93,6 +94,7 @@
 #include <ctrl/ctrlc365.h>
 #include <ctrl/ctrlc369.h>
 #include <ctrl/ctrlc36f.h>
+#include <ctrl/ctrl503c.h>
 #include <ctrl/ctrlcb33.h>
 
 #include <ampere/ga100/dev_runlist.h>
@@ -100,6 +102,7 @@
 #include <core/locks.h>
 #include <gpu/bus/kern_bus.h>
 #include <gpu/bus/p2p_api.h>
+#include <gpu/bus/third_party_p2p.h>
 #include <gpu/device/device.h>
 #include <gpu/gpu.h>
 #include <gpu/mem_mgr/heap.h>
@@ -7821,11 +7824,161 @@ NV_STATUS nvGpuOpsRegisterThirdPartyP2PMapping(struct gpuDevice *device,
                                                NvU64 length,
                                                NvU64 offset)
 {
+    NV_STATUS status;
+    nvGpuOpsLockSet acquiredLocks;
+    THREAD_STATE_NODE threadState;
+    RsClient *pSessionClient;
+    RsClient *pUserClient = NULL;
+    RsResourceRef *pVaSpaceRef = NULL;
+    Device *pUserDevice = NULL;
+    Subdevice *pUserSubdevice = NULL;
+    Subdevice *pSessionSubdevice = NULL;
+    Memory *pMemory = NULL;
+    OBJGPU *pGpu = NULL;
+    RM_API *pRmApi = rmapiGetInterface(RMAPI_GPU_LOCK_INTERNAL);
+    NV503C_ALLOC_PARAMETERS allocParams;
+    NV503C_CTRL_REGISTER_VA_SPACE_PARAMS vaParams;
+    NV503C_CTRL_REGISTER_VIDMEM_PARAMS vidmemParams;
+    NvHandle hThirdPartyP2P = NV01_NULL_OBJECT;
+    NvHandle hUserDevice;
+    ThirdPartyP2P *pThirdPartyP2P = NULL;
+    RS_ITERATOR p2pIt;
+
     if (device == NULL)
         return NV_ERR_INVALID_ARGUMENT;
 
+    if ((hClient == NV01_NULL_OBJECT) ||
+        (hVaSpace == NV01_NULL_OBJECT) ||
+        (hMemory == NV01_NULL_OBJECT) ||
+        (length == 0) ||
+        !NV_IS_ALIGNED64(address, 0x10000ULL) ||
+        !NV_IS_ALIGNED64(length, 0x10000ULL) ||
+        !NV_IS_ALIGNED64(offset, 0x10000ULL))
+    {
+        return NV_OK;
+    }
 
-    return NV_OK;
+    threadStateInit(&threadState, THREAD_STATE_FLAGS_NONE);
+
+    status = _nvGpuOpsLocksAcquireAll(RMAPI_LOCK_FLAGS_NONE,
+                                      device->session->handle,
+                                      &pSessionClient,
+                                      &acquiredLocks);
+    if (status != NV_OK)
+    {
+        threadStateFree(&threadState, THREAD_STATE_FLAGS_NONE);
+        return status;
+    }
+
+    status = subdeviceGetByHandle(pSessionClient, device->subhandle, &pSessionSubdevice);
+    if (status != NV_OK)
+        goto done;
+
+    pGpu = GPU_RES_GET_GPU(pSessionSubdevice);
+
+    status = serverGetClientUnderLock(&g_resServ, hClient, &pUserClient);
+    if (status != NV_OK)
+        goto done;
+
+    status = serverutilGetResourceRef(hClient, hVaSpace, &pVaSpaceRef);
+    if (status != NV_OK)
+        goto done;
+
+    if ((pVaSpaceRef->pParentRef == NULL) ||
+        (dynamicCast(pVaSpaceRef->pResource, VaSpaceApi) == NULL))
+    {
+        status = NV_ERR_INVALID_OBJECT;
+        goto done;
+    }
+
+    pUserDevice = dynamicCast(pVaSpaceRef->pParentRef->pResource, Device);
+    if (pUserDevice == NULL)
+    {
+        status = NV_ERR_INVALID_OBJECT_PARENT;
+        goto done;
+    }
+
+    status = subdeviceGetByDeviceAndGpu(pUserClient, pUserDevice, pGpu, &pUserSubdevice);
+    if (status != NV_OK)
+        goto done;
+
+    hUserDevice = RES_GET_HANDLE(pUserDevice);
+    status = memGetByHandleAndDevice(pUserClient, hMemory, hUserDevice, &pMemory);
+    if (status != NV_OK)
+        goto done;
+
+    if (memdescGetAddressSpace(pMemory->pMemDesc) != ADDR_FBMEM)
+    {
+        status = NV_OK;
+        goto done;
+    }
+
+    p2pIt = clientRefIter(pUserClient,
+                          RES_GET_REF(pUserSubdevice),
+                          classId(ThirdPartyP2P),
+                          RS_ITERATE_CHILDREN,
+                          NV_TRUE);
+    while (clientRefIterNext(pUserClient, &p2pIt))
+    {
+        pThirdPartyP2P = dynamicCast(p2pIt.pResourceRef->pResource, ThirdPartyP2P);
+        if (pThirdPartyP2P == NULL)
+            continue;
+
+        hThirdPartyP2P = RES_GET_HANDLE(pThirdPartyP2P);
+        break;
+    }
+
+    if (hThirdPartyP2P == NV01_NULL_OBJECT)
+    {
+        status = serverutilGenResourceHandle(hClient, &hThirdPartyP2P);
+        if (status != NV_OK)
+            goto done;
+
+        portMemSet(&allocParams, 0, sizeof(allocParams));
+        allocParams.flags = NV503C_ALLOC_PARAMETERS_FLAGS_TYPE_BAR1;
+        status = pRmApi->AllocWithHandle(pRmApi,
+                                         hClient,
+                                         RES_GET_HANDLE(pUserSubdevice),
+                                         hThirdPartyP2P,
+                                         NV50_THIRD_PARTY_P2P,
+                                         &allocParams,
+                                         sizeof(allocParams));
+        if (status != NV_OK)
+            goto done;
+    }
+
+    portMemSet(&vaParams, 0, sizeof(vaParams));
+    vaParams.hVASpace = hVaSpace;
+    status = pRmApi->Control(pRmApi,
+                             hClient,
+                             hThirdPartyP2P,
+                             NV503C_CTRL_CMD_REGISTER_VA_SPACE,
+                             &vaParams,
+                             sizeof(vaParams));
+    if (status == NV_ERR_INSERT_DUPLICATE_NAME)
+        status = NV_OK;
+    if (status != NV_OK)
+        goto done;
+
+    portMemSet(&vidmemParams, 0, sizeof(vidmemParams));
+    vidmemParams.hMemory = hMemory;
+    vidmemParams.address = address;
+    vidmemParams.size = length;
+    vidmemParams.offset = offset;
+    status = pRmApi->Control(pRmApi,
+                             hClient,
+                             hThirdPartyP2P,
+                             NV503C_CTRL_CMD_REGISTER_VIDMEM,
+                             &vidmemParams,
+                             sizeof(vidmemParams));
+    if (status == NV_ERR_INSERT_DUPLICATE_NAME)
+        status = NV_OK;
+
+done:
+
+    _nvGpuOpsLocksRelease(&acquiredLocks);
+    threadStateFree(&threadState, THREAD_STATE_FLAGS_NONE);
+    return status;
 }
 
 NV_STATUS nvGpuOpsDupAllocation(struct gpuAddressSpace *srcVaSpace,

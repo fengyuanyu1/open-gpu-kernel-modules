@@ -1048,6 +1048,18 @@ static NV_STATUS uvm_map_external_allocation(uvm_va_space_t *va_space, UVM_MAP_E
         if (status != NV_OK)
             goto error;
 
+        {
+            uvm_gpu_va_space_t *gpu_va_space = uvm_gpu_va_space_get(va_space, mapping_gpu);
+            NV_STATUS p2p_status;
+            p2p_status = uvm_rm_locked_call(nvUvmInterfaceRegisterThirdPartyP2PMapping(uvm_gpu_device_handle(mapping_gpu),
+                                                                                       params->hClient,
+                                                                                       gpu_va_space ? gpu_va_space->user_rm_va_space : 0,
+                                                                                       params->hMemory,
+                                                                                       params->base,
+                                                                                       params->length,
+                                                                                       params->offset));
+        }
+
         uvm_processor_mask_set(mapped_gpus, mapping_gpu->id);
     }
 
