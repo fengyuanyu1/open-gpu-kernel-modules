@@ -1485,6 +1485,7 @@ static NV_STATUS create_gpu_va_space(uvm_gpu_t *gpu,
     // TODO: Bug 1624521: This interface needs to use rm_control_fd to do
     //       validation.
     (void)user_rm_va_space->rm_control_fd;
+    gpu_va_space->user_rm_va_space = user_rm_va_space->user_object;
     status = uvm_rm_locked_call(nvUvmInterfaceDupAddressSpace(uvm_gpu_device_handle(gpu),
                                                               user_rm_va_space->user_client,
                                                               user_rm_va_space->user_object,

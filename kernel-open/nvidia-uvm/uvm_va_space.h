@@ -107,6 +107,7 @@ struct uvm_gpu_va_space_struct
     // Handle to the duped GPU VA space
     // to be used for all further GPU VA space related UVM-RM interactions.
     uvmGpuAddressSpaceHandle duped_gpu_va_space;
+    NvHandle user_rm_va_space;
     bool did_set_page_directory;
 
     uvm_page_tree_t page_tables;
