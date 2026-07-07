@@ -37,6 +37,7 @@
 #include "uvm_hmm.h"
 #include "uvm_mem.h"
 #include "uvm_kvmalloc.h"
+#include "nv_uvm_geforce_rdma_mapping.h"
 
 #define NVIDIA_UVM_DEVICE_NAME          "nvidia-uvm"
 
@@ -1233,6 +1234,11 @@ static int uvm_init(void)
         goto error;
     }
 
+    ret = nvidia_p2p_register_third_party_p2p_mapping_callback(
+            uvm_geforce_rdma_mapping_register, THIS_MODULE);
+    if (ret != 0)
+        UVM_ERR_PRINT("Failed to register GeForce ThirdPartyP2P callback: %d\n", ret);
+
     if (uvm_enable_builtin_tests)
         UVM_INFO_PRINT("Built-in UVM tests are enabled. This is a security risk.\n");
 
@@ -1257,6 +1263,9 @@ static int __init uvm_init_entry(void)
 
 static void uvm_exit(void)
 {
+    nvidia_p2p_unregister_third_party_p2p_mapping_callback(
+            uvm_geforce_rdma_mapping_register);
+
     uvm_tools_exit();
     uvm_chardev_exit();
 

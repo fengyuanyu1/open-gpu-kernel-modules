@@ -23,8 +23,19 @@
 #ifndef __NV_UVM_GEFORCE_RDMA_MAPPING_H__
 #define __NV_UVM_GEFORCE_RDMA_MAPPING_H__
 
+#include <linux/module.h>
 #include <linux/types.h>
 
 int uvm_geforce_rdma_mapping_register(unsigned long address, size_t length);
+
+typedef int (*nv_p2p_third_party_p2p_mapping_callback_t)(unsigned long address,
+                                                         size_t length);
+
+int nvidia_p2p_register_third_party_p2p_mapping_callback(
+        nv_p2p_third_party_p2p_mapping_callback_t callback,
+        struct module *owner);
+
+void nvidia_p2p_unregister_third_party_p2p_mapping_callback(
+        nv_p2p_third_party_p2p_mapping_callback_t callback);
 
 #endif

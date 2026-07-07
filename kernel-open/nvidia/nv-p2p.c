@@ -28,6 +28,7 @@
 #include "nv-rsync.h"
 
 #include "nv-p2p.h"
+#include "nv_uvm_geforce_rdma_mapping.h"
 #include "rmp2pdefines.h"
 
 #include "nvmisc.h"
@@ -58,6 +59,11 @@ typedef struct nv_p2p_mem_info {
 // declared and created in nv.c
 extern void *nvidia_p2p_page_t_cache;
 
+static DEFINE_MUTEX(nv_p2p_third_party_p2p_mapping_lock);
+static nv_p2p_third_party_p2p_mapping_callback_t
+    nv_p2p_third_party_p2p_mapping_callback;
+static struct module *nv_p2p_third_party_p2p_mapping_owner;
+
 static struct nvidia_status_mapping {
     NV_STATUS status;
     int error;
@@ -77,6 +83,73 @@ static struct nvidia_status_mapping {
 
 #define NVIDIA_STATUS_MAPPINGS \
     NV_ARRAY_ELEMENTS(nvidia_status_mappings)
+
+int nvidia_p2p_register_third_party_p2p_mapping_callback(
+    nv_p2p_third_party_p2p_mapping_callback_t callback,
+    struct module *owner
+)
+{
+    int ret = 0;
+
+    if ((callback == NULL) || (owner == NULL))
+        return -EINVAL;
+
+    mutex_lock(&nv_p2p_third_party_p2p_mapping_lock);
+    if ((nv_p2p_third_party_p2p_mapping_callback != NULL) &&
+        (nv_p2p_third_party_p2p_mapping_callback != callback))
+    {
+        ret = -EBUSY;
+    }
+    else
+    {
+        nv_p2p_third_party_p2p_mapping_callback = callback;
+        nv_p2p_third_party_p2p_mapping_owner = owner;
+    }
+    mutex_unlock(&nv_p2p_third_party_p2p_mapping_lock);
+
+    return ret;
+}
+NV_EXPORT_SYMBOL(nvidia_p2p_register_third_party_p2p_mapping_callback);
+
+void nvidia_p2p_unregister_third_party_p2p_mapping_callback(
+    nv_p2p_third_party_p2p_mapping_callback_t callback
+)
+{
+    mutex_lock(&nv_p2p_third_party_p2p_mapping_lock);
+    if (nv_p2p_third_party_p2p_mapping_callback == callback)
+    {
+        nv_p2p_third_party_p2p_mapping_callback = NULL;
+        nv_p2p_third_party_p2p_mapping_owner = NULL;
+    }
+    mutex_unlock(&nv_p2p_third_party_p2p_mapping_lock);
+}
+NV_EXPORT_SYMBOL(nvidia_p2p_unregister_third_party_p2p_mapping_callback);
+
+int nvidia_p2p_register_third_party_p2p_mapping(
+    uint64_t virtual_address,
+    uint64_t length
+)
+{
+    nv_p2p_third_party_p2p_mapping_callback_t callback;
+    struct module *owner;
+    int ret;
+
+    mutex_lock(&nv_p2p_third_party_p2p_mapping_lock);
+    callback = nv_p2p_third_party_p2p_mapping_callback;
+    owner = nv_p2p_third_party_p2p_mapping_owner;
+    if ((callback == NULL) || !try_module_get(owner))
+    {
+        mutex_unlock(&nv_p2p_third_party_p2p_mapping_lock);
+        return 0;
+    }
+    mutex_unlock(&nv_p2p_third_party_p2p_mapping_lock);
+
+    ret = callback((unsigned long)virtual_address, (size_t)length);
+    module_put(owner);
+
+    return ret;
+}
+NV_EXPORT_SYMBOL(nvidia_p2p_register_third_party_p2p_mapping);
 
 static int nvidia_p2p_map_status(NV_STATUS status)
 {
@@ -490,8 +563,19 @@ static int nv_p2p_get_pages(
     {
         void *gpu_info = NULL;
 
+        printk(KERN_WARNING
+               "[gds-trace] nv_p2p persistent enter va=0x%llx len=0x%llx flags=0x%llx page_count=%llu force_pcie=%d\n",
+               (unsigned long long)virtual_address,
+               (unsigned long long)length,
+               (unsigned long long)flags,
+               (unsigned long long)page_count,
+               force_pcie);
+
         if ((p2p_token != 0) || (va_space != 0))
         {
+            printk(KERN_WARNING
+                   "[gds-trace] nv_p2p persistent invalid-token p2p=0x%llx vas=0x%x\n",
+                   (unsigned long long)p2p_token, va_space);
             status = -ENOTSUPP;
             goto failed;
         }
@@ -500,8 +584,16 @@ static int nv_p2p_get_pages(
                                      &gpu_uuid, &gpu_info);
         if (status != NV_OK)
         {
+            printk(KERN_WARNING
+                   "[gds-trace] nv_p2p persistent gpu-info-fail status=0x%x va=0x%llx len=0x%llx\n",
+                   status,
+                   (unsigned long long)virtual_address,
+                   (unsigned long long)length);
             goto failed;
         }
+        printk(KERN_WARNING
+               "[gds-trace] nv_p2p persistent gpu-info-ok gpu_info=%p\n",
+               gpu_info);
 
         (*page_table)->gpu_uuid = gpu_uuid;
 
@@ -523,8 +615,19 @@ static int nv_p2p_get_pages(
                                              &mem_info->mig_info);
         if (status != NV_OK)
         {
+            printk(KERN_WARNING
+                   "[gds-trace] nv_p2p persistent get-pages-fail status=0x%x va=0x%llx len=0x%llx entries=%u p2pObject=%p mig=%p\n",
+                   status,
+                   (unsigned long long)virtual_address,
+                   (unsigned long long)length,
+                   entries,
+                   mem_info->private,
+                   mem_info->mig_info);
             goto failed;
         }
+        printk(KERN_WARNING
+               "[gds-trace] nv_p2p persistent get-pages-ok entries=%u p2pObject=%p mig=%p\n",
+               entries, mem_info->private, mem_info->mig_info);
     }
     else
     {
@@ -605,6 +708,14 @@ static int nv_p2p_get_pages(
     return nvidia_p2p_map_status(status);
 
 failed:
+    if (pt_type == NV_P2P_PAGE_TABLE_TYPE_PERSISTENT)
+    {
+        printk(KERN_WARNING
+               "[gds-trace] nv_p2p persistent failed raw_status=0x%x mapped_status=%d bGetPages=%d bGetUuid=%d page_table=%p\n",
+               status, nvidia_p2p_map_status(status), bGetPages, bGetUuid,
+               (page_table != NULL) ? *page_table : NULL);
+    }
+
     if (physical_addresses != NULL)
     {
         os_free_mem(physical_addresses);

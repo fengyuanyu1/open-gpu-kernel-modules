@@ -195,6 +195,11 @@ int nvidia_p2p_get_pages( uint64_t p2p_token, uint32_t va_space,
 #define NVIDIA_P2P_FLAGS_DEFAULT            0
 #define NVIDIA_P2P_FLAGS_FORCE_BAR1_MAPPING 1
 
+#define NVIDIA_P2P_CAP_REGISTER_THIRD_PARTY_P2P_MAPPING_API
+
+int nvidia_p2p_register_third_party_p2p_mapping(uint64_t virtual_address,
+        uint64_t length);
+
 /*
  * @brief
  *   Pin and make the pages underlying a range of GPU virtual memory
